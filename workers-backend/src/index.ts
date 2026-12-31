@@ -1,8 +1,11 @@
 /**
  * Share N Care — Cloudflare Workers Backend
  *
- * Entry point. Mounts all API routes and the WebSocket signaling endpoint.
- * Uses Hono for routing, D1 for persistence, Durable Objects for signaling.
+ * Entry point. Mounts all API routes and the WebSocket signaling endpoints.
+ *
+ * WebSocket endpoints:
+ *   /ws/device/:deviceId          — host pre-session channel (receives incoming_request)
+ *   /ws/signal/:sessionToken      — bidirectional session signaling (SDP, ICE)
  */
 
 import { Hono } from 'hono';
@@ -38,38 +41,44 @@ app.route('/api/v1/codes', codes);
 app.route('/api/v1/connect', connect);
 app.route('/api/v1/sessions', sessions);
 
-// WebSocket signaling — upgrade to Durable Object
+/**
+ * Pre-session device channel.
+ * Host connects here to receive incoming_request pushes.
+ * No authentication — device ID is not secret, actual auth happens at accept time.
+ */
+app.get('/ws/device/:deviceId', async (c) => {
+  const deviceId = c.req.param('deviceId');
+  if (!deviceId) return c.json({ error: 'Missing device ID' }, 400);
+
+  if (c.req.header('Upgrade') !== 'websocket') {
+    return c.json({ error: 'Expected WebSocket upgrade' }, 426);
+  }
+
+  const hubId = c.env.SIGNALING_HUB.idFromName(`device:${deviceId}`);
+  const hub = c.env.SIGNALING_HUB.get(hubId);
+  return hub.fetch(c.req.raw);
+});
+
+/**
+ * Session signaling channel.
+ * Both host and controller connect here after session is accepted.
+ * Session token validated before upgrade.
+ */
 app.get('/ws/signal/:sessionToken', async (c) => {
   const sessionToken = c.req.param('sessionToken');
   if (!sessionToken) return c.json({ error: 'Missing session token' }, 400);
 
-  const upgradeHeader = c.req.header('Upgrade');
-  if (!upgradeHeader || upgradeHeader !== 'websocket') {
+  if (c.req.header('Upgrade') !== 'websocket') {
     return c.json({ error: 'Expected WebSocket upgrade' }, 426);
   }
 
   const { verifySessionToken } = await import('./security');
   const payload = await verifySessionToken(c.env.SECRET_KEY, sessionToken);
   if (!payload) {
-    return new Response('Invalid session token', { status: 401 });
+    return new Response('Invalid or expired session token', { status: 401 });
   }
 
-  const hubId = c.env.SIGNALING_HUB.idFromName(payload.sub);
-  const hub = c.env.SIGNALING_HUB.get(hubId);
-  return hub.fetch(c.req.raw);
-});
-
-// WebSocket device channel — pre-session incoming request delivery
-app.get('/ws/device/:deviceId', async (c) => {
-  const deviceId = c.req.param('deviceId');
-  if (!deviceId) return c.json({ error: 'Missing device ID' }, 400);
-
-  const upgradeHeader = c.req.header('Upgrade');
-  if (!upgradeHeader || upgradeHeader !== 'websocket') {
-    return c.json({ error: 'Expected WebSocket upgrade' }, 426);
-  }
-
-  const hubId = c.env.SIGNALING_HUB.idFromName(deviceId);
+  const hubId = c.env.SIGNALING_HUB.idFromName(`session:${payload.sub}`);
   const hub = c.env.SIGNALING_HUB.get(hubId);
   return hub.fetch(c.req.raw);
 });

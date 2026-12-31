@@ -29,12 +29,14 @@ export class SignalingHub implements DurableObject {
     try {
       envelope = JSON.parse(raw);
     } catch {
-      return; // drop malformed
+      return;
     }
 
     const type = envelope.type;
     if (!type || !SignalingHub.ALLOWED_TYPES.has(type)) return;
-    if (!envelope.nonce) return; // nonce required for replay prevention
+    // Nonce required for client-originated messages (not server push)
+    const serverPushTypes = new Set(['incoming_request', 'session_accepted']);
+    if (!serverPushTypes.has(type) && !envelope.nonce) return;
 
     if (type === 'ping') {
       ws.send(JSON.stringify({ type: 'pong', nonce: crypto.randomUUID(), timestamp: Date.now() }));
@@ -42,7 +44,7 @@ export class SignalingHub implements DurableObject {
     }
 
     if (type === 'session_end') {
-      this.broadcast(raw, null); // notify all including sender
+      this.broadcast(raw, null);
       return;
     }
 

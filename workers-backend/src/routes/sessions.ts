@@ -47,17 +47,15 @@ sessions.delete('/:sessionId', async (c) => {
     .prepare('UPDATE sessions SET state = ?, ended_at = ?, end_reason = ? WHERE id = ?')
     .bind('ended', Date.now(), 'disconnect', session.id).run();
 
-  // Notify both sides via Durable Object hub
+  // Notify both sides via Durable Object hub (session channel)
   const msg = JSON.stringify({ type: 'session_end', payload: { reason: 'ended' }, nonce: crypto.randomUUID(), timestamp: Date.now() });
-  for (const deviceId of [session.host_device_id, session.ctrl_device_id]) {
-    const hubId = c.env.SIGNALING_HUB.idFromName(session.id);
-    const hub = c.env.SIGNALING_HUB.get(hubId);
-    await hub.fetch('https://hub/broadcast', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: msg,
-    }).catch(() => {});
-  }
+  const hubId = c.env.SIGNALING_HUB.idFromName(`session:${session.id}`);
+  const hub = c.env.SIGNALING_HUB.get(hubId);
+  await hub.fetch('https://hub/broadcast', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: msg,
+  }).catch(() => {});
 
   return new Response(null, { status: 204 });
 });
@@ -82,7 +80,7 @@ sessions.patch('/:sessionId/permissions', async (c) => {
     .bind(JSON.stringify(body.permissions), session.id).run();
 
   // Relay to session participants
-  const hubId = c.env.SIGNALING_HUB.idFromName(session.id);
+  const hubId = c.env.SIGNALING_HUB.idFromName(`session:${session.id}`);
   const hub = c.env.SIGNALING_HUB.get(hubId);
   await hub.fetch('https://hub/broadcast', {
     method: 'POST',

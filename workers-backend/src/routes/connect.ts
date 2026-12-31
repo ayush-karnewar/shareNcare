@@ -45,16 +45,20 @@ connect.post('/request', async (c) => {
 
   // Push to host via Durable Object signaling hub
   const hostId = codeRow.host_device_id;
-  const hubId = c.env.SIGNALING_HUB.idFromName(hostId);
+  const hubId = c.env.SIGNALING_HUB.idFromName(`device:${hostId}`);
   const hub = c.env.SIGNALING_HUB.get(hubId);
   await hub.fetch('https://hub/push', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       type: 'incoming_request',
-      request_id: requestId,
-      controller_device_id: controller_device_id,
-      controller_nickname: controller_nickname,
+      payload: {
+        request_id: requestId,
+        controller_device_id: controller_device_id,
+        controller_nickname: controller_nickname,
+      },
+      nonce: crypto.randomUUID(),
+      timestamp: Date.now(),
     })
   });
 
@@ -89,12 +93,17 @@ connect.post('/respond', async (c) => {
 
   if (!accept) {
     // Notify controller of rejection
-    const ctrlHubId = c.env.SIGNALING_HUB.idFromName(req.ctrl_device_id);
+    const ctrlHubId = c.env.SIGNALING_HUB.idFromName(`device:${req.ctrl_device_id}`);
     const ctrlHub = c.env.SIGNALING_HUB.get(ctrlHubId);
     await ctrlHub.fetch('https://hub/push', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'session_end', payload: { reason: 'rejected' } })
+      body: JSON.stringify({
+        type: 'session_end',
+        payload: { reason: 'rejected' },
+        nonce: crypto.randomUUID(),
+        timestamp: Date.now(),
+      })
     });
     return c.json({});
   }
@@ -127,16 +136,20 @@ connect.post('/respond', async (c) => {
   );
 
   // Notify controller with session token
-  const ctrlHubId = c.env.SIGNALING_HUB.idFromName(req.ctrl_device_id);
+  const ctrlHubId = c.env.SIGNALING_HUB.idFromName(`device:${req.ctrl_device_id}`);
   const ctrlHub = c.env.SIGNALING_HUB.get(ctrlHubId);
   await ctrlHub.fetch('https://hub/push', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       type: 'session_accepted',
-      session_id: sessionId,
-      session_token: token,
-      turn_credentials: turn,
+      payload: {
+        session_id: sessionId,
+        session_token: token,
+        turn_credentials: turn,
+      },
+      nonce: crypto.randomUUID(),
+      timestamp: Date.now(),
     })
   });
 
