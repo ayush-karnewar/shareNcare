@@ -14,8 +14,12 @@ connect.post('/request', async (c) => {
   }
 
   let body: { code?: string; controller_device_id?: string; controller_nickname?: string };
-  try { body = await c.req.json(); }
-  catch { return apiError('Invalid JSON', 'BAD_REQUEST', 400); }
+  try {
+    const raw = (await c.req.text()).replace(/^\uFEFF/, '').trim();
+    body = JSON.parse(raw);
+  } catch {
+    return apiError('Invalid JSON body', 'BAD_REQUEST', 400);
+  }
 
   const { code, controller_device_id, controller_nickname = 'Unknown' } = body;
   if (!code || !controller_device_id) {
@@ -72,8 +76,14 @@ connect.post('/respond', async (c) => {
     permissions?: Record<string, boolean>;
     duration?: { type: string; value: number };
   };
-  try { body = await c.req.json(); }
-  catch { return apiError('Invalid JSON', 'BAD_REQUEST', 400); }
+  try {
+    // Strip BOM if present and trim whitespace before parsing
+    const raw = (await c.req.text()).replace(/^\uFEFF/, '').trim();
+    body = JSON.parse(raw);
+  } catch (e) {
+    console.log(`[connect/respond] JSON parse error: ${e}`);
+    return apiError('Invalid JSON body', 'BAD_REQUEST', 400);
+  }
 
   const { request_id, accept, permissions, duration } = body;
   if (!request_id || accept === undefined) {
