@@ -1,0 +1,38 @@
+name = "sharencare-api"
+main = "src/index.ts"
+compatibility_date = "2024-12-18"
+compatibility_flags = ["nodejs_compat"]
+
+# ── D1 Database ──────────────────────────────────────────────────────────────
+[[d1_databases]]
+binding  = "DB"
+database_name = "sharencare-db"
+database_id   = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# ── Durable Objects (WebSocket signaling hub) ─────────────────────────────────
+[[durable_objects.bindings]]
+name        = "SIGNALING_HUB"
+class_name  = "SignalingHub"
+
+[[migrations]]
+tag  = "v1"
+new_classes = ["SignalingHub"]
+
+# ── Environment variables (non-secret) ───────────────────────────────────────
+[vars]
+ENVIRONMENT       = "production"
+CODE_TTL_SECONDS  = "600"
+CODE_LENGTH       = "6"
+JWT_EXPIRE_MINUTES = "120"
+TURN_SERVER_URL   = "turn:openrelay.metered.ca:80"
+TURN_SERVER_TLS_URL = "turns:openrelay.metered.ca:443"
+STUN_SERVER_URL   = "stun:stun.l.google.com:19302"
+
+# Secrets (set via: wrangler secret put SECRET_KEY)
+# SECRET_KEY
+# TURN_SECRET
+
+# ── Local dev overrides ───────────────────────────────────────────────────────
+[env.dev]
+vars = { ENVIRONMENT = "development" }
