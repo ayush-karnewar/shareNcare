@@ -1,4 +1,4 @@
-name = "sharencare-api"
+name = "sharencare2"
 main = "src/index.ts"
 compatibility_date = "2024-12-18"
 compatibility_flags = ["nodejs_compat"]
@@ -7,7 +7,7 @@ compatibility_flags = ["nodejs_compat"]
 [[d1_databases]]
 binding  = "DB"
 database_name = "sharencare-db"
-database_id   = "REPLACE_WITH_D1_DATABASE_ID"
+database_id   = "6118117a-4934-45fb-b00d-527f66530619"
 migrations_dir = "migrations"
 
 # ── Durable Objects (WebSocket signaling hub) ─────────────────────────────────
