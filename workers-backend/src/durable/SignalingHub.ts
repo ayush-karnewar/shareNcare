@@ -28,21 +28,22 @@ export class SignalingHub implements DurableObject {
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    const isWebSocket = request.headers.get('Upgrade') === 'websocket';
 
-    // WebSocket upgrade
-    if (url.pathname === '/ws') {
+    // WebSocket upgrade — accept on any path that reaches this DO
+    if (isWebSocket) {
       return this.handleWebSocket(request);
     }
 
     // HTTP push (from Worker — deliver message to all connected WebSockets)
-    if (url.pathname === '/push' && request.method === 'POST') {
+    if (url.pathname.endsWith('/push') && request.method === 'POST') {
       const msg = await request.text();
       this.broadcast(msg, null);
       return new Response('ok');
     }
 
     // HTTP broadcast (relay to all, used by session management)
-    if (url.pathname === '/broadcast' && request.method === 'POST') {
+    if (url.pathname.endsWith('/broadcast') && request.method === 'POST') {
       const msg = await request.text();
       this.broadcast(msg, null);
       return new Response('ok');

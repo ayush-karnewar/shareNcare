@@ -43,14 +43,17 @@ app.get('/ws/signal/:sessionToken', async (c) => {
   const sessionToken = c.req.param('sessionToken');
   if (!sessionToken) return c.json({ error: 'Missing session token' }, 400);
 
-  // Validate token
+  const upgradeHeader = c.req.header('Upgrade');
+  if (!upgradeHeader || upgradeHeader !== 'websocket') {
+    return c.json({ error: 'Expected WebSocket upgrade' }, 426);
+  }
+
   const { verifySessionToken } = await import('./security');
   const payload = await verifySessionToken(c.env.SECRET_KEY, sessionToken);
   if (!payload) {
-    return new Response('Invalid session token', { status: 4001 });
+    return new Response('Invalid session token', { status: 401 });
   }
 
-  // Route to Durable Object for this session
   const hubId = c.env.SIGNALING_HUB.idFromName(payload.sub);
   const hub = c.env.SIGNALING_HUB.get(hubId);
   return hub.fetch(c.req.raw);
@@ -60,6 +63,11 @@ app.get('/ws/signal/:sessionToken', async (c) => {
 app.get('/ws/device/:deviceId', async (c) => {
   const deviceId = c.req.param('deviceId');
   if (!deviceId) return c.json({ error: 'Missing device ID' }, 400);
+
+  const upgradeHeader = c.req.header('Upgrade');
+  if (!upgradeHeader || upgradeHeader !== 'websocket') {
+    return c.json({ error: 'Expected WebSocket upgrade' }, 426);
+  }
 
   const hubId = c.env.SIGNALING_HUB.idFromName(deviceId);
   const hub = c.env.SIGNALING_HUB.get(hubId);
