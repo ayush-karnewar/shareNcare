@@ -15,6 +15,7 @@ import devices from './routes/devices';
 import codes from './routes/codes';
 import connect from './routes/connect';
 import sessions from './routes/sessions';
+import polling from './routes/polling';
 
 // Re-export Durable Object class (required by Cloudflare Workers runtime)
 export { SignalingHub } from './durable/SignalingHub';
@@ -40,6 +41,7 @@ app.route('/api/v1/devices', devices);
 app.route('/api/v1/codes', codes);
 app.route('/api/v1/connect', connect);
 app.route('/api/v1/sessions', sessions);
+app.route('/api/v1/poll', polling);
 
 /**
  * Pre-session device channel.
