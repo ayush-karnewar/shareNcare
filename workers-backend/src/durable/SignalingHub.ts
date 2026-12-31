@@ -1,19 +1,14 @@
 /**
- * SignalingHub — Cloudflare Durable Object
+ * SignalingHub — Cloudflare Durable Object (WebSocket Hibernation API)
  *
- * One instance per session ID (or device ID for pre-session device channel).
- * Manages WebSocket connections and relays signaling messages between participants.
+ * Uses the Hibernation API (state.acceptWebSocket / webSocketMessage /
+ * webSocketClose) which is required for new_sqlite_classes DOs on the free plan.
  *
- * Message types relayed: offer, answer, ice_candidate, permissions_update,
- *                        session_end, privacy_event, heartbeat
- * Message types blocked: anything not in the allowlist.
- *
- * No SDP content is stored — only relayed.
- * No screen/audio data passes through this object.
+ * One instance per device ID (pre-session) or session ID (active session).
+ * Relays signaling messages between participants. No SDP is stored.
  */
 
 export class SignalingHub implements DurableObject {
-  private sessions: Map<WebSocket, { id: string }> = new Map();
   private state: DurableObjectState;
 
   private static ALLOWED_TYPES = new Set([
@@ -26,67 +21,10 @@ export class SignalingHub implements DurableObject {
     this.state = state;
   }
 
-  async fetch(request: Request): Promise<Response> {
-    const url = new URL(request.url);
-    const isWebSocket = request.headers.get('Upgrade') === 'websocket';
+  // ── Hibernation API handlers ─────────────────────────────────────────────
 
-    // WebSocket upgrade — accept on any path that reaches this DO
-    if (isWebSocket) {
-      return this.handleWebSocket(request);
-    }
-
-    // HTTP push (from Worker — deliver message to all connected WebSockets)
-    if (url.pathname.endsWith('/push') && request.method === 'POST') {
-      const msg = await request.text();
-      this.broadcast(msg, null);
-      return new Response('ok');
-    }
-
-    // HTTP broadcast (relay to all, used by session management)
-    if (url.pathname.endsWith('/broadcast') && request.method === 'POST') {
-      const msg = await request.text();
-      this.broadcast(msg, null);
-      return new Response('ok');
-    }
-
-    return new Response('Not found', { status: 404 });
-  }
-
-  private handleWebSocket(request: Request): Response {
-    const upgradeHeader = request.headers.get('Upgrade');
-    if (!upgradeHeader || upgradeHeader !== 'websocket') {
-      return new Response('Expected WebSocket upgrade', { status: 426 });
-    }
-
-    const { 0: client, 1: server } = new WebSocketPair();
-    this.state.acceptWebSocket(server);
-
-    const connId = crypto.randomUUID();
-    this.sessions.set(server, { id: connId });
-
-    server.addEventListener('message', (event) => {
-      this.handleMessage(server, event.data as string);
-    });
-
-    server.addEventListener('close', () => {
-      this.sessions.delete(server);
-      // Notify remaining participant of disconnect
-      this.broadcast(JSON.stringify({
-        type: 'session_end',
-        payload: { reason: 'peer_disconnected' },
-        nonce: crypto.randomUUID(),
-        timestamp: Date.now(),
-      }), server);
-    });
-
-    server.addEventListener('error', () => {
-      this.sessions.delete(server);
-    });
-
-    return new Response(null, { status: 101, webSocket: client });
-  }
-
-  private handleMessage(sender: WebSocket, raw: string) {
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    const raw = typeof message === 'string' ? message : new TextDecoder().decode(message);
     let envelope: { type?: string; nonce?: string } = {};
     try {
       envelope = JSON.parse(raw);
@@ -96,27 +34,76 @@ export class SignalingHub implements DurableObject {
 
     const type = envelope.type;
     if (!type || !SignalingHub.ALLOWED_TYPES.has(type)) return;
-    if (!envelope.nonce) return; // require nonce
+    if (!envelope.nonce) return; // nonce required for replay prevention
 
     if (type === 'ping') {
-      sender.send(JSON.stringify({ type: 'pong', nonce: crypto.randomUUID(), timestamp: Date.now() }));
+      ws.send(JSON.stringify({ type: 'pong', nonce: crypto.randomUUID(), timestamp: Date.now() }));
       return;
     }
 
     if (type === 'session_end') {
-      // Broadcast to all including sender, then close all
-      this.broadcast(raw, null);
+      this.broadcast(raw, null); // notify all including sender
       return;
     }
 
-    // Relay to all other participants
-    this.broadcast(raw, sender);
+    this.broadcast(raw, ws);
   }
 
-  private broadcast(message: string, exclude: WebSocket | null) {
-    for (const [ws] of this.sessions) {
-      if (ws !== exclude) {
-        try { ws.send(message); } catch { this.sessions.delete(ws); }
+  async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+    ws.close(code, reason);
+    this.broadcast(JSON.stringify({
+      type: 'session_end',
+      payload: { reason: 'peer_disconnected' },
+      nonce: crypto.randomUUID(),
+      timestamp: Date.now(),
+    }), ws);
+  }
+
+  async webSocketError(ws: WebSocket, error: unknown): Promise<void> {
+    ws.close(1011, 'WebSocket error');
+  }
+
+  // ── HTTP fetch handler ───────────────────────────────────────────────────
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const upgradeHeader = request.headers.get('Upgrade');
+
+    // WebSocket upgrade
+    if (upgradeHeader === 'websocket') {
+      const { 0: client, 1: server } = new WebSocketPair();
+      // Hibernation API — events come via webSocketMessage/Close/Error methods
+      this.state.acceptWebSocket(server);
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    // HTTP push — Worker sends a message to all connected sockets for this DO
+    if (url.pathname.endsWith('/push') && request.method === 'POST') {
+      const msg = await request.text();
+      this.broadcast(msg, null);
+      return new Response('ok');
+    }
+
+    // HTTP broadcast — same as push, used by session management routes
+    if (url.pathname.endsWith('/broadcast') && request.method === 'POST') {
+      const msg = await request.text();
+      this.broadcast(msg, null);
+      return new Response('ok');
+    }
+
+    return new Response('Not found', { status: 404 });
+  }
+
+  // ── Helpers ──────────────────────────────────────────────────────────────
+
+  private broadcast(message: string, exclude: WebSocket | null): void {
+    const sockets = this.state.getWebSockets();
+    for (const ws of sockets) {
+      if (ws === exclude) continue;
+      try {
+        ws.send(message);
+      } catch {
+        // Socket already closed — hibernation handles cleanup automatically
       }
     }
   }
