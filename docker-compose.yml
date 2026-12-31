@@ -1,0 +1,94 @@
+# Share N Care — Docker Compose
+# All secrets come from .env — never hardcode values here.
+
+services:
+
+  # ── FastAPI backend ──────────────────────────────────────────────────────
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: snc_api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: "postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}"
+      SECRET_KEY: "${SECRET_KEY}"
+      TURN_SECRET: "${TURN_SECRET}"
+      DEBUG: "false"
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - snc_internal
+      - snc_external
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import httpx; httpx.get('http://localhost:8000/api/v1/health').raise_for_status()"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  # ── PostgreSQL ───────────────────────────────────────────────────────────
+  db:
+    image: postgres:16-alpine
+    container_name: snc_db
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB}"
+      POSTGRES_USER: "${POSTGRES_USER}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
+    volumes:
+      - snc_db_data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - snc_internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Coturn TURN server ───────────────────────────────────────────────────
+  coturn:
+    image: coturn/coturn:4.6-alpine
+    container_name: snc_coturn
+    restart: unless-stopped
+    network_mode: host      # TURN requires host networking for UDP relay
+    volumes:
+      - ./infra/coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro
+    env_file: .env
+    command: ["-c", "/etc/coturn/turnserver.conf"]
+
+  # ── Nginx reverse proxy + TLS ────────────────────────────────────────────
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: snc_nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./infra/nginx/ssl:/etc/nginx/ssl:ro       # Mount your TLS certs here
+      - snc_nginx_logs:/var/log/nginx
+    depends_on:
+      - api
+    networks:
+      - snc_internal
+      - snc_external
+
+networks:
+  snc_internal:
+    driver: bridge
+    internal: true
+  snc_external:
+    driver: bridge
+
+volumes:
+  snc_db_data:
+  snc_nginx_logs:

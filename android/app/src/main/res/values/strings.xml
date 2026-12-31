@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Share N Care</string>
+    <string name="accessibility_service_label">Share N Care Remote Access</string>
+    <string name="accessibility_service_description">Enables authorized remote touch and navigation during an active, host-approved Share N Care session. This service is only active when you have explicitly accepted a connection request and cannot be used without your direct consent.</string>
+
+    <!-- Notifications -->
+    <string name="notification_channel_session">Active Session</string>
+    <string name="notification_channel_session_desc">Shown while a remote session is active</string>
+    <string name="notification_session_active">Share N Care session active</string>
+    <string name="notification_session_tap">Tap to manage session</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_title_1">Secure Screen Sharing</string>
+    <string name="onboarding_desc_1">Share your screen with trusted contacts over an encrypted peer-to-peer connection. You are always in control.</string>
+    <string name="onboarding_title_2">Explicit Consent Always</string>
+    <string name="onboarding_desc_2">Every connection requires your explicit approval. You set time limits and permissions before the session begins.</string>
+    <string name="onboarding_title_3">Privacy First</string>
+    <string name="onboarding_desc_3">Choose exactly which apps can be shared. Restrict sensitive apps like banking or messaging with one tap.</string>
+
+    <!-- Permissions -->
+    <string name="perm_accessibility_title">Accessibility Permission</string>
+    <string name="perm_accessibility_desc">Required to perform authorized touch and navigation actions on your device during an active session. Only active when you approve a connection.</string>
+    <string name="perm_media_projection_title">Screen Capture Permission</string>
+    <string name="perm_media_projection_desc">Required to share your screen. You will be asked to confirm each time a session starts.</string>
+    <string name="perm_notification_title">Notification Permission</string>
+    <string name="perm_notification_desc">Required to show the persistent session notification that lets you monitor and end sessions at any time.</string>
+    <string name="perm_camera_title">Camera Permission</string>
+    <string name="perm_camera_desc">Optional. Used only for scanning QR codes to connect to another device.</string>
+</resources>

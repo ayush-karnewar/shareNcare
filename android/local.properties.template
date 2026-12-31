@@ -1,0 +1,13 @@
+# local.properties.template
+# Copy to local.properties (never commit that file — it is in .gitignore)
+# Fill in the paths and backend values for your machine.
+
+## Android SDK path (required)
+sdk.dir=/path/to/your/Android/Sdk
+
+## Backend URL injected into BuildConfig (required for a working build)
+## Use https:// for production, http://10.0.2.2:8000 for local emulator testing
+BACKEND_URL=https://your-server.com
+
+## STUN server (can keep the Google public STUN for development)
+STUN_SERVER=stun:stun.l.google.com:19302

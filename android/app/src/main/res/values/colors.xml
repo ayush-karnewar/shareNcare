@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="background">#111318</color>
+    <color name="electric_blue">#2979FF</color>
+    <color name="surface">#1A1D24</color>
+    <color name="white">#FFFFFF</color>
+</resources>

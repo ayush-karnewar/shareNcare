@@ -1,0 +1,44 @@
+# ── Secrets ──────────────────────────────────────────────────────────────────
+.env
+*.env
+local.properties
+*.keystore
+*.jks
+*.p12
+google-services.json
+
+# ── Android build output ──────────────────────────────────────────────────────
+android/.gradle/
+android/build/
+android/app/build/
+android/captures/
+android/.idea/
+android/**/*.iml
+android/local.properties
+
+# ── Python ────────────────────────────────────────────────────────────────────
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+venv/
+.venv/
+env/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ── Docker ────────────────────────────────────────────────────────────────────
+infra/nginx/ssl/
+infra/coturn/*.log
+
+# ── Editors ───────────────────────────────────────────────────────────────────
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
