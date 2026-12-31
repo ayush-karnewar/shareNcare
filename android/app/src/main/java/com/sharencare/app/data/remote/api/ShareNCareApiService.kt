@@ -61,4 +61,23 @@ interface ShareNCareApiService {
 
     @GET("api/v1/health")
     suspend fun health(): Response<HealthResponse>
+
+    // ── Polling ──────────────────────────────────────────────────────────────
+
+    @GET("api/v1/poll/requests")
+    suspend fun pollPendingRequests(
+        @Query("device_id") deviceId: String
+    ): Response<PollRequestsResponse>
+
+    @GET("api/v1/poll/status")
+    suspend fun pollRequestStatus(
+        @Query("request_id") requestId: String,
+        @Query("device_id") deviceId: String
+    ): Response<PollStatusResponse>
+
+    @DELETE("api/v1/poll/requests/{requestId}")
+    suspend fun cancelRequest(
+        @Path("requestId") requestId: String,
+        @Query("device_id") deviceId: String
+    ): Response<Unit>
 }

@@ -23,7 +23,6 @@ polling.get('/requests', async (c) => {
   const deviceId = c.req.query('device_id');
   if (!deviceId) return apiError('device_id required', 'VALIDATION_ERROR', 400);
 
-  // Validate device exists
   const device = await c.env.DB
     .prepare('SELECT id FROM devices WHERE id = ?')
     .bind(deviceId).first<{ id: string }>();
@@ -34,8 +33,10 @@ polling.get('/requests', async (c) => {
     return apiError('Too many requests', 'RATE_LIMITED', 429, 10);
   }
 
-  // Return pending requests that haven't expired (created within last 5 minutes)
-  const fiveMinutesAgo = Date.now() - 5 * 60 * 1000;
+  // Return pending requests created within last 10 minutes
+  // NOTE: do NOT auto-expire here — the host may be slow to respond
+  // Expiry is enforced only on the status poll (controller side)
+  const tenMinutesAgo = Date.now() - 10 * 60 * 1000;
   const rows = await c.env.DB
     .prepare(`
       SELECT cr.id, cr.ctrl_device_id, cr.ctrl_nickname, cr.created_at
@@ -46,7 +47,7 @@ polling.get('/requests', async (c) => {
       ORDER BY cr.created_at DESC
       LIMIT 10
     `)
-    .bind(deviceId, fiveMinutesAgo)
+    .bind(deviceId, tenMinutesAgo)
     .all<{ id: string; ctrl_device_id: string; ctrl_nickname: string; created_at: number }>();
 
   return c.json({
@@ -98,14 +99,13 @@ polling.get('/status', async (c) => {
 
   // Check if expired (pending > 5 minutes with no response)
   if (row.state === 'pending') {
-    const fiveMinutesAgo = Date.now() - 5 * 60 * 1000;
+    const tenMinutesAgo = Date.now() - 10 * 60 * 1000;
     const reqRow = await c.env.DB
       .prepare('SELECT created_at FROM connection_requests WHERE id = ?')
       .bind(requestId).first<{ created_at: number }>();
-    if (reqRow && reqRow.created_at < fiveMinutesAgo) {
-      // Auto-expire
+    if (reqRow && reqRow.created_at < tenMinutesAgo) {
       await c.env.DB
-        .prepare("UPDATE connection_requests SET state = 'expired' WHERE id = ?")
+        .prepare("UPDATE connection_requests SET state = 'expired' WHERE id = ? AND state = 'pending'")
         .bind(requestId).run();
       return c.json({ status: 'expired' });
     }

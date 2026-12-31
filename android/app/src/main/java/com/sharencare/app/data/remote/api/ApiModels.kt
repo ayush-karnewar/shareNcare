@@ -101,6 +101,28 @@ data class HealthResponse(
     @SerializedName("db") val db: String
 )
 
+// ── Polling responses ─────────────────────────────────────────────────────────
+
+data class PendingRequestItem(
+    @SerializedName("request_id") val requestId: String,
+    @SerializedName("controller_device_id") val controllerDeviceId: String,
+    @SerializedName("controller_nickname") val controllerNickname: String,
+    @SerializedName("created_at") val createdAt: Long
+)
+
+data class PollRequestsResponse(
+    @SerializedName("requests") val requests: List<PendingRequestItem>
+)
+
+data class PollStatusResponse(
+    @SerializedName("status") val status: String,       // pending | accepted | rejected | expired
+    @SerializedName("session_id") val sessionId: String?,
+    @SerializedName("session_token") val sessionToken: String?,
+    @SerializedName("turn_credentials") val turnCredentials: TurnCredentialsDto?,
+    @SerializedName("permissions") val permissions: Map<String, Boolean>?,
+    @SerializedName("duration_config") val durationConfig: Map<String, Any>?
+)
+
 data class ApiError(
     @SerializedName("error") val error: String,
     @SerializedName("message") val message: String,

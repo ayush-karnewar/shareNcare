@@ -40,6 +40,14 @@ fun HomeScreen(
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
 
+    // Navigate to incoming request screen when host receives a request
+    LaunchedEffect(uiState.pendingRequestId) {
+        uiState.pendingRequestId?.let { requestId ->
+            viewModel.clearPendingRequest()
+            onNavigateToIncoming(requestId)
+        }
+    }
+
     // Countdown for connection code TTL
     var codeRemainingSeconds by remember { mutableStateOf(0) }
     LaunchedEffect(uiState.connectionCode) {
@@ -100,7 +108,7 @@ fun HomeScreen(
                 deviceCode = uiState.deviceInfo?.let { viewModel.formatDeviceCode(it.deviceCode) }
                     ?: "Loading...",
                 nickname = uiState.deviceInfo?.nickname ?: "My Device",
-                isOnline = uiState.isConnectedToSignaling
+                isOnline = uiState.isOnline
             )
 
             // Connection Code Card

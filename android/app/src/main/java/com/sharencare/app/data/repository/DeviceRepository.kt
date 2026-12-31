@@ -17,15 +17,13 @@ class DeviceRepository @Inject constructor(
     private val api: ShareNCareApiService,
     private val keystoreRepo: KeystoreRepository
 ) {
+    /**
+     * Always calls the backend register endpoint (idempotent — same fingerprint
+     * returns the same device_id). This ensures the local cache stays in sync
+     * even after a backend switch or fresh install.
+     */
     suspend fun getOrRegisterDevice(): Result<DeviceInfo> {
-        val existingCode = keystoreRepo.getDeviceCode()
-        val existingId = keystoreRepo.getDeviceId()
         val nickname = keystoreRepo.getDeviceNickname()
-
-        if (existingCode != null && existingId != null) {
-            return Result.Success(DeviceInfo(existingCode, existingId, nickname))
-        }
-
         return registerDevice(nickname)
     }
 
@@ -37,21 +35,36 @@ class DeviceRepository @Inject constructor(
             )
             if (response.isSuccessful) {
                 val body = response.body()!!
+                // Always update local cache with what the backend returns
                 keystoreRepo.setDeviceCode(body.deviceCode)
                 keystoreRepo.setDeviceId(body.deviceId)
                 keystoreRepo.setDeviceNickname(nickname)
                 Result.Success(DeviceInfo(body.deviceCode, body.deviceId, nickname))
             } else {
-                Result.Error("Registration failed: ${response.code()}", response.code())
+                // Backend failed — fall back to cached value if available
+                val cachedCode = keystoreRepo.getDeviceCode()
+                val cachedId   = keystoreRepo.getDeviceId()
+                if (cachedCode != null && cachedId != null) {
+                    Result.Success(DeviceInfo(cachedCode, cachedId, nickname))
+                } else {
+                    Result.Error("Registration failed: ${response.code()}", response.code())
+                }
             }
         } catch (e: Exception) {
-            Result.Error("Network error: ${e.message}")
+            // Network error — fall back to cache so the app stays usable offline
+            val cachedCode = keystoreRepo.getDeviceCode()
+            val cachedId   = keystoreRepo.getDeviceId()
+            if (cachedCode != null && cachedId != null) {
+                Result.Success(DeviceInfo(cachedCode, cachedId, nickname))
+            } else {
+                Result.Error("Network error: ${e.message}")
+            }
         }
     }
 
     suspend fun getDeviceInfo(): DeviceInfo? {
         val code = keystoreRepo.getDeviceCode() ?: return null
-        val id = keystoreRepo.getDeviceId() ?: return null
+        val id   = keystoreRepo.getDeviceId()   ?: return null
         val nickname = keystoreRepo.getDeviceNickname()
         return DeviceInfo(code, id, nickname)
     }

@@ -3,7 +3,6 @@ package com.sharencare.app.data.remote.signaling
 import android.util.Log
 import com.google.gson.Gson
 import kotlinx.coroutines.*
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import okhttp3.*
 import java.util.UUID
@@ -11,6 +10,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 sealed class SignalingMessage {
+    // WebRTC signaling
     data class Offer(val sdp: String, val nonce: String) : SignalingMessage()
     data class Answer(val sdp: String, val nonce: String) : SignalingMessage()
     data class IceCandidate(
@@ -19,10 +19,23 @@ sealed class SignalingMessage {
         val sdpMLineIndex: Int,
         val nonce: String
     ) : SignalingMessage()
+    // Session control
     data class PermissionsUpdate(val permissions: Map<String, Boolean>) : SignalingMessage()
     data class SessionEnd(val reason: String) : SignalingMessage()
     data class PrivacyEvent(val restricted: Boolean, val app: String?) : SignalingMessage()
     data class Heartbeat(val timestamp: Long) : SignalingMessage()
+    // Pre-session (host channel)
+    data class IncomingRequest(
+        val requestId: String,
+        val controllerDeviceId: String,
+        val controllerNickname: String
+    ) : SignalingMessage()
+    data class SessionAccepted(
+        val sessionId: String,
+        val sessionToken: String,
+        val turnCredentials: Map<String, Any?>?
+    ) : SignalingMessage()
+    // Connection lifecycle
     data class Error(val message: String) : SignalingMessage()
     object Disconnected : SignalingMessage()
     object Connected : SignalingMessage()
@@ -30,7 +43,7 @@ sealed class SignalingMessage {
 
 data class SignalingEnvelope(
     val type: String,
-    val payload: Map<String, Any?>,
+    val payload: Map<String, Any?> = emptyMap(),
     val nonce: String = UUID.randomUUID().toString(),
     val timestamp: Long = System.currentTimeMillis()
 )
@@ -49,13 +62,53 @@ class SignalingClient @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var heartbeatJob: Job? = null
 
-    fun connect(serverUrl: String, sessionToken: String) {
-        val url = "$serverUrl/ws/signal/$sessionToken"
-        val request = Request.Builder().url(url).build()
+    /**
+     * Connect to the pre-session device channel.
+     * Used by the HOST to receive incoming connection requests.
+     * URL: wss://…/ws/device/{deviceId}
+     */
+    fun connectDevice(backendUrl: String, deviceId: String) {
+        val wsUrl = backendUrl
+            .replace("https://", "wss://")
+            .replace("http://", "ws://")
+            .trimEnd('/') + "/ws/device/$deviceId"
+        Log.d(TAG, "Connecting device channel: $wsUrl")
+        connectToUrl(wsUrl)
+    }
 
+    /**
+     * Connect to the session signaling channel.
+     * Used by BOTH host and controller after session is accepted.
+     * URL: wss://…/ws/signal/{sessionToken}
+     */
+    fun connectSession(backendUrl: String, sessionToken: String) {
+        val wsUrl = backendUrl
+            .replace("https://", "wss://")
+            .replace("http://", "ws://")
+            .trimEnd('/') + "/ws/signal/$sessionToken"
+        Log.d(TAG, "Connecting session channel")
+        connectToUrl(wsUrl)
+    }
+
+    /**
+     * Legacy connect — kept for backward compatibility with ConnectViewModel.
+     * Routes to the correct endpoint based on token prefix.
+     */
+    fun connect(backendUrl: String, token: String) {
+        // token is always a session JWT for the session channel
+        connectSession(backendUrl, token)
+    }
+
+    private fun connectToUrl(url: String) {
+        // Close existing connection first
+        webSocket?.close(1000, "Reconnecting")
+        webSocket = null
+        stopHeartbeat()
+
+        val request = Request.Builder().url(url).build()
         webSocket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                Log.d(TAG, "WebSocket connected")
+                Log.d(TAG, "WebSocket connected to $url")
                 scope.launch { _messages.emit(SignalingMessage.Connected) }
                 startHeartbeat()
             }
@@ -65,8 +118,8 @@ class SignalingClient @Inject constructor(
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                Log.e(TAG, "WebSocket failure: ${t.message}")
-                scope.launch { _messages.emit(SignalingMessage.Error(t.message ?: "Unknown error")) }
+                Log.e(TAG, "WebSocket failure: ${t.message} (code=${response?.code})")
+                scope.launch { _messages.emit(SignalingMessage.Error(t.message ?: "Connection failed")) }
                 stopHeartbeat()
             }
 
@@ -81,7 +134,9 @@ class SignalingClient @Inject constructor(
     private suspend fun handleMessage(text: String) {
         try {
             val envelope = gson.fromJson(text, SignalingEnvelope::class.java)
-            val msg = when (envelope.type) {
+            Log.d(TAG, "Received: type=${envelope.type}")
+
+            val msg: SignalingMessage = when (envelope.type) {
                 "offer" -> SignalingMessage.Offer(
                     sdp = envelope.payload["sdp"] as? String ?: return,
                     nonce = envelope.nonce
@@ -112,6 +167,19 @@ class SignalingClient @Inject constructor(
                     timestamp = (envelope.payload["timestamp"] as? Double)?.toLong()
                         ?: System.currentTimeMillis()
                 )
+                "incoming_request" -> SignalingMessage.IncomingRequest(
+                    requestId = envelope.payload["request_id"] as? String ?: return,
+                    controllerDeviceId = envelope.payload["controller_device_id"] as? String ?: return,
+                    controllerNickname = envelope.payload["controller_nickname"] as? String ?: "Unknown"
+                )
+                "session_accepted" -> {
+                    @Suppress("UNCHECKED_CAST")
+                    SignalingMessage.SessionAccepted(
+                        sessionId = envelope.payload["session_id"] as? String ?: return,
+                        sessionToken = envelope.payload["session_token"] as? String ?: return,
+                        turnCredentials = envelope.payload["turn_credentials"] as? Map<String, Any?>
+                    )
+                }
                 else -> {
                     Log.w(TAG, "Unknown message type: ${envelope.type}")
                     return
@@ -119,7 +187,7 @@ class SignalingClient @Inject constructor(
             }
             _messages.emit(msg)
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to parse signaling message: ${e.message}")
+            Log.e(TAG, "Failed to parse signaling message: ${e.message} raw=$text")
         }
     }
 
@@ -151,7 +219,7 @@ class SignalingClient @Inject constructor(
     private fun startHeartbeat() {
         heartbeatJob = scope.launch {
             while (isActive) {
-                delay(15_000)
+                delay(20_000)
                 send("heartbeat", mapOf("timestamp" to System.currentTimeMillis()))
             }
         }

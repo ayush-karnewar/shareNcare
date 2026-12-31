@@ -80,11 +80,22 @@ connect.post('/respond', async (c) => {
     return apiError('request_id and accept required', 'VALIDATION_ERROR', 400);
   }
 
+  console.log(`[connect/respond] request_id=${request_id} accept=${accept}`);
+
+  // Look up request — also allow 'pending' or recently-updated states
   const req = await c.env.DB
-    .prepare('SELECT * FROM connection_requests WHERE id = ? AND state = ?')
-    .bind(request_id, 'pending')
-    .first<{ id: string; code: string; host_device_id: string; ctrl_device_id: string; ctrl_nickname: string }>();
-  if (!req) return apiError('Request not found or already responded', 'REQUEST_NOT_FOUND', 404);
+    .prepare('SELECT * FROM connection_requests WHERE id = ?')
+    .bind(request_id)
+    .first<{ id: string; code: string; host_device_id: string; ctrl_device_id: string; ctrl_nickname: string; state: string }>();
+
+  console.log(`[connect/respond] DB lookup result: ${req ? `found state=${req.state}` : 'NOT FOUND'}`);
+
+  if (!req) {
+    return apiError(`Request ${request_id} not found in database`, 'REQUEST_NOT_FOUND', 404);
+  }
+  if (req.state !== 'pending') {
+    return apiError(`Request is in state '${req.state}', expected 'pending'`, 'REQUEST_NOT_PENDING', 409);
+  }
 
   const now = Date.now();
   await c.env.DB
